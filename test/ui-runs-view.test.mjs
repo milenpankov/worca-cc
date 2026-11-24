@@ -912,6 +912,100 @@ test('Delete (Advanced): one confirm naming what goes and what stays', async () 
   assert.equal(posts.length, 0, 'cancel posts nothing');
 });
 
+// #1566: the Runs page must not reopen a run that a bulk Archive / Delete (or another tab, or the CLI) removed.
+const LAST = 'worca-cc.runs.last';
+const lastRun = (window) => JSON.parse(window.localStorage.getItem(LAST) || 'null');
+// The bulk answer: every pipeline target is done, and History stops listing it.
+const removing = (box) => (body) => {
+  const ids = body.targets.map((t) => t.pipelineId).filter(Boolean);
+  box.rows = box.rows.filter((r) => !ids.includes(r.id));
+  return { ok: true, action: body.action, done: ids.map((id) => ({ id, title: id })), cancelled: [], skipped: [] };
+};
+const rowMenu = (window, doc, id) => {
+  click(window, itemOf(doc, `[data-pipeline-id="${id}"]`).querySelector(':scope > .runs-row-tail .runs-more'));
+  return Object.fromEntries([...doc.querySelectorAll('.wfv-menu [role^="menuitem"]')].map((n) => [n.querySelector('.wfv-menu-l').textContent, n]));
+};
+
+test('deleting every run while one is open: the pane leaves it and #runs shows the empty list', async () => {
+  const box = { rows: [...HIST] };
+  const { window, doc, posts, confirmWith } = await boot({ history: () => box.rows, bulk: removing(box) });
+  go(window, `history/${KEY}/aaaa0001`); await settle(window);
+  assert.ok(doc.getElementById('hist-shell').classList.contains('detail-open'));
+  assert.equal(lastRun(window).pipelineId, 'aaaa0001', 'the pane remembers the open run');
+  for (const id of ['aaaa0001', 'aaaa0002']) {
+    tick(window, itemOf(doc, `[data-pipeline-id="${id}"]`).querySelector('.runs-check'));
+    await settle(window);
+  }
+  click(window, doc.querySelector('#runs-bulk [data-bulk="delete"]'));
+  await settle(window);
+  await confirmWith(true);
+  assert.equal(posts.at(-1).action, 'delete');
+  assert.equal(lastRun(window), null, 'the deleted run is forgotten');
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(doc.getElementById('hist-shell').classList.contains('detail-open'), false, 'the pane left the deleted run');
+  go(window, 'new'); await settle(window);
+  click(window, doc.querySelector('.nav button[data-nav="runs"]')); await settle(window);
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(doc.getElementById('hist-shell').classList.contains('detail-open'), false);
+  assert.equal(doc.getElementById('runs-empty').hidden, false, 'the empty list');
+});
+
+test('a bulk Archive of the remembered run (not open) forgets it; archiving another run keeps it', async () => {
+  const box = { rows: [...HIST] };
+  const { window, doc, posts } = await boot({ history: () => box.rows, bulk: removing(box) });
+  go(window, 'runs'); await settle(window);
+  window.localStorage.setItem(LAST, JSON.stringify({ runId: '', pipelineId: 'aaaa0002', projectKey: KEY }));
+  click(window, rowMenu(window, doc, 'aaaa0001').Archive);
+  await settle(window, 8);
+  assert.equal(posts.at(-1).action, 'archive');
+  assert.equal(lastRun(window).pipelineId, 'aaaa0002', 'a run the action did not remove stays remembered');
+  click(window, rowMenu(window, doc, 'aaaa0002').Archive);
+  await settle(window, 8);
+  assert.equal(lastRun(window), null, 'the archived remembered run is forgotten');
+  go(window, 'new'); await settle(window);
+  go(window, 'runs'); await settle(window);
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(doc.getElementById('hist-shell').classList.contains('detail-open'), false);
+});
+
+test('a reload onto #runs whose remembered saved run History no longer lists lands on the list', async () => {
+  const storage = { [LAST]: JSON.stringify({ runId: '', pipelineId: 'gone0001', projectKey: KEY }) };
+  const { window, doc } = await boot({ url: 'http://localhost:4317/#runs', storage, history: [] });
+  const depth = window.history.length;
+  await settle(window, 8);
+  assert.equal(window.location.hash, '#runs');
+  assert.equal(window.history.length, depth, 'the bounce REPLACED the restored route');
+  assert.equal(doc.getElementById('hist-shell').classList.contains('detail-open'), false);
+  assert.equal(lastRun(window), null, 'the gone run is forgotten');
+});
+
+test('a remembered saved run that History still lists still reopens', async () => {
+  const storage = { [LAST]: JSON.stringify({ runId: '', pipelineId: 'aaaa0001', projectKey: KEY }) };
+  const { window, doc } = await boot({ storage });
+  go(window, 'runs'); await settle(window, 8);
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+  assert.ok(doc.getElementById('hist-shell').classList.contains('detail-open'));
+  assert.equal(lastRun(window).pipelineId, 'aaaa0001');
+});
+
+test('an errored History answer never forgets the remembered run (only a fresh successful answer decides)', async () => {
+  const storage = { [LAST]: JSON.stringify({ runId: '', pipelineId: 'aaaa0001', projectKey: KEY }) };
+  const { window } = await boot({ storage, history: () => Promise.reject(new Error('down')) });
+  go(window, 'runs'); await settle(window, 8);
+  go(window, 'new'); await settle(window);
+  go(window, 'runs'); await settle(window, 8);
+  assert.equal(lastRun(window)?.pipelineId, 'aaaa0001', 'the memory survives a transient History error');
+  assert.equal(window.location.hash, `#history/${KEY}/aaaa0001`);
+});
+
+test('a remembered archived run reopens under Show = Archived', async () => {
+  const storage = { ...VIEW({ show: 'archived' }), [LAST]: JSON.stringify({ runId: '', pipelineId: 'cccc0009', projectKey: KEY }) };
+  const { window } = await boot({ storage });
+  go(window, 'runs'); await settle(window, 8);
+  assert.equal(window.location.hash, `#history/${KEY}/cccc0009`);
+  assert.equal(lastRun(window).pipelineId, 'cccc0009', 'the memory is kept');
+});
+
 test('a plain Run-after chain lists its failed member with "!" and its merged member as Merged (runChains member shape)', async () => {
   // runChains members carry state done|current|waiting|failed and prUrl, never status / pr (memberRun maps them).
   const chains = [{ id: 'p:aaaa0001', title: 'Chain', members: [

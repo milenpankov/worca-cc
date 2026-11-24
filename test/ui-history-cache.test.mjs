@@ -154,3 +154,38 @@ test('writeHistoryCache strips the live pr and retainedWork fields before persis
   ]);
   await ctx.settle();
 });
+
+const CACHED_ROW = { id: 'c1', projectKey: 'k1', projectName: 'K1', title: 'Cached', status: 'done', startedAt: '2026-01-01T00:00:00Z' };
+const seedCache = (window) => window.localStorage.setItem(CACHE_KEY, JSON.stringify({ v: 1, ts: 1700000000000, ghAvailable: true, pipelines: [CACHED_ROW] }));
+
+test('a successful empty History clears the cache, so the next boot paints no deleted rows', async () => {
+  const ctx = await boot({ fetchHandler: (url) => (url.endsWith('/api/history') ? skeleton([]) : null) });
+  seedCache(ctx.window);
+  ctx.showRuns();
+  await ctx.tick();
+  const kept = ctx.window.localStorage.getItem(CACHE_KEY);
+  assert.equal(kept, null, 'the empty answer removed the stale cache');
+  assert.equal(histRows(ctx.window).length, 0);
+  await ctx.settle();
+
+  // The next boot carries over what the first one left in storage, and History answers late.
+  const deferred = new Promise(() => {});
+  const next = await boot({ fetchHandler: (url) => (url.endsWith('/api/history') ? deferred : null) });
+  if (kept !== null) next.window.localStorage.setItem(CACHE_KEY, kept);
+  next.showRuns();
+  await next.tick();
+  assert.equal(histRows(next.window).length, 0, 'no deleted row painted before the network answers');
+});
+
+test('a failed History load keeps the cache', async () => {
+  const ctx = await boot({ fetchHandler: (url) => (url.endsWith('/api/history')
+    ? Promise.resolve({ ok: false, status: 500, json: async () => ({ error: 'boom' }) })
+    : null) });
+  seedCache(ctx.window);
+  ctx.showRuns();
+  await ctx.tick();
+  assert.ok(ctx.window.localStorage.getItem(CACHE_KEY), 'an error never clears the cache');
+  const rows = histRows(ctx.window);
+  assert.equal(rows.length, 1, 'the cached row stays painted');
+  assert.equal(title(rows[0]), 'Cached');
+});
