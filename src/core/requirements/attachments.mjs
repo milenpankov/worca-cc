@@ -15,6 +15,8 @@ export const REQ_ATTACH_LIMITS = Object.freeze({
   inlineBytes: 24 * 1024,           // = ASK_LIMITS.inlineAttachmentsMaxBytes: inline reads and the <attachments> text budget
   name: 200,
 });
+/** The run's attachments from a task source (../task-attachments.mjs): the count, then the per-file and total caps. */
+export const TASK_ATTACH_LIMITS = Object.freeze({ files: 20, fileBytes: REQ_ATTACH_LIMITS.fileBytes, totalBytes: REQ_ATTACH_LIMITS.requestBytes });
 export const REQ_ATT_ID_RE = /^ratt_[0-9a-f]{12}$/;
 
 /** The uploaded name reduced to its last segment (either separator), without control characters, at most 200

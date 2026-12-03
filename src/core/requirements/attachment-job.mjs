@@ -21,7 +21,6 @@ import { redactAskText } from '../ask/redact.mjs';
 import { REQUIREMENTS_READ_DENY_RULES } from '../ask/deny-rules.mjs';
 import { extensionForAttachment, isGenericBinary } from '../ask/attachment-kind.mjs';
 import { guardDecisionsCover, toolCalls } from '../file-read-guard.mjs';
-import { downloadFilename } from '../download-filename.mjs';
 import { engineLabel } from '../../shared/engine-switch.mjs';
 import { RequirementsError, clip } from './spec.mjs';
 import { featureModel, briefDefault, scopeOf, engineDefault, dd } from './feature-model.mjs';
@@ -38,8 +37,10 @@ import {
 import { callModel, maybeFollowUpFiles, bookable, ledgerExtra } from './interview.mjs';
 import { attachmentsDir, attachmentFile } from './attachment-paths.mjs';
 import { MAX_DOWNLOAD_JOBS, runDownload, downloadInterrupted } from './attachment-fetch.mjs';
+import { stagedName, uniqueStagedName } from './staged-name.mjs';
 
 export { attachmentsDir, attachmentFile };
+export { stagedName, uniqueStagedName } from './staged-name.mjs';
 
 export const MAX_READ_JOBS = 2;
 export const READ_TIMEOUT_MS = 180_000;
@@ -723,41 +724,6 @@ const sha256OfFile = (path) => new Promise((resolve, reject) => {
 
 /** D14: what a start answers for a switched-on file whose stored body Worca cannot open (or that is not its version). */
 export const cannotGoWithRun = (name) => `${name} cannot go with the run: Worca could not open the stored file. Replace it, or leave it out of the run.`;
-
-/** D14: a staged copy's file name, from the display name, by downloadFilename's rules: legal on Windows, macOS and Linux
- *  (`: * ? " < > |` become `_`, trailing dots and spaces go, a reserved device name such as CON, `CON .txt`, COM¹ or
- *  CONIN$ gets a leading `_`) and at most 200 code points and 255 UTF-8 bytes, the extension kept; 'file' when nothing
- *  is left. Only the copy is named so; the start row keeps the display name. */
-export function stagedName(name) {
-  const d = displayName(name);
-  return d.replace(/[. ]+$/, '') ? downloadFilename(d) : 'file';
-}
-
-const STAGED_MAX_NAME = 200;     // code points, as downloadFilename
-const STAGED_MAX_BYTES = 255;    // UTF-8 bytes: the name limit of ext4 and APFS
-const utf8Size = (s) => Buffer.byteLength(s, 'utf8');
-
-/** How a file system may compare two names: case-insensitively (Windows, macOS) and with Unicode normalised (macOS
- *  stores "café" composed or decomposed as one name). */
-const nameKey = (s) => String(s).normalize('NFC').toLowerCase();
-
-/** D14: `name` (a stagedName), else "<stem> (2)<ext>", "<stem> (3)<ext>" …: the first not in `taken` (ignoring case and
- *  Unicode normalisation, as Windows and macOS do). The stem is shortened so the name with its suffix stays within 200
- *  code points and 255 UTF-8 bytes; the suffix and the extension are never cut. */
-export function uniqueStagedName(name, taken = []) {
-  const used = new Set(taken.map(nameKey));
-  if (!used.has(nameKey(name))) return name;
-  const dot = name.lastIndexOf('.');
-  const ext = dot > 0 && name.length - dot <= 16 ? name.slice(dot) : '';   // downloadFilename's extension rule
-  const stem = Array.from(ext ? name.slice(0, -ext.length) : name);
-  for (let k = 2; ; k += 1) {
-    const tail = ` (${k})${ext}`;
-    const cut = stem.slice(0, Math.max(1, STAGED_MAX_NAME - Array.from(tail).length));
-    while (cut.length > 1 && utf8Size(cut.join('') + tail) > STAGED_MAX_BYTES) cut.pop();
-    const cand = `${cut.join('')}${tail}`;
-    if (!used.has(nameKey(cand))) return cand;
-  }
-}
 
 /** Whether the stored body at `path` is still the version `sha256` names (a failed copy whose source is fine is the
  *  staging's fault, not the stored file's). */

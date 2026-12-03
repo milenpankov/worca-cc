@@ -31,6 +31,7 @@
 // Additive in the same way: a connector without them simply cannot import, so the API stays 5.
 // importOptions may answer the same projects as exportOptions({}); it is a separate op because a source may import
 // without exporting (and then has no exportOptions).
+// Run attachments add the optional capabilities().attachments and getTask's `attachments`. This is additive, so the API stays 5.
 export const WORCA_PLUGIN_API = 5;
 export const WORCA_PLUGIN_APIS = [1, 2, 3, 4, 5];
 

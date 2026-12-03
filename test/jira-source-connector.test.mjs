@@ -228,6 +228,8 @@ test('getTask: rendered description and comments as markdown; meta', async () =>
       issuetype: { name: 'Bug' }, project: { key: 'SHOP' }, priority: { name: 'High' }, description: 'Fix *it*',
       comment: { comments: [{ id: '10', author: { displayName: 'Bo' }, created: '2026-09-02T00:00:00.000+0000', body: 'ok' },
         { id: '11', author: { displayName: 'Cy' }, created: '2026-09-03T00:00:00.000+0000', body: 'raw *wiki*' }] },
+      attachment: [{ id: 10041, filename: 'packing-slip.png', mimeType: 'image/png', size: 860160, created: '2026-09-01T00:00:00.000+0000', content: 'https://jira.test/secure/attachment/10041' },
+        { id: '10043' }],
     }),
     renderedFields: { description: '<p>Fix <b>it</b></p><pre>npm test</pre>', comment: { comments: [{ id: '10', body: '<p>ok <tt>x</tt></p>' }] } },
   }) }]);
@@ -236,6 +238,14 @@ test('getTask: rendered description and comments as markdown; meta', async () =>
   assert.equal(p.expand, 'renderedFields');
   assert.match(p.fields, /description/);
   assert.match(p.fields, /comment/);
+  assert.match(p.fields, /attachment/);
+  // Metadata only, importTicket's shape: never the content URL.
+  assert.deepEqual(t.attachments, [
+    { id: '10041', name: 'packing-slip.png', mime: 'image/png', bytes: 860160, created: '2026-09-01T00:00:00.000+0000' },
+    { id: '10043', name: '', mime: '', bytes: 0, created: null },
+  ]);
+  const bare = fakeFetch([{ match: /\/rest\/api\/2\/issue\/SHOP-12\?/, reply: res(200, issue('SHOP-12')) }]);
+  assert.deepEqual((await createTaskSource(makeCtx(), { fetch: bare }).getTask('SHOP-12')).attachments, [], 'an issue without an attachment field');
   assert.equal(t.id, 'SHOP-12');
   assert.equal(t.body, 'Fix **it**\n\n```\nnpm test\n```\n\n## Comments\n\n**Bo** (2026-09-02T00:00:00.000+0000):\nok `x`\n\n**Cy** (2026-09-03T00:00:00.000+0000):\nraw *wiki*');
   assert.deepEqual(t.meta, { key: 'SHOP-12', project: 'SHOP', type: 'Bug', status: 'In Progress', priority: 'High' });

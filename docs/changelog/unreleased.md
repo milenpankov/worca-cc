@@ -3,6 +3,22 @@
 Notes on merged features that have no release page yet. `/worca-changelog` folds
 them into the next page and empties this file.
 
+## Ticket attachments reach the run
+
+**A run started from an issue now has the issue's files.**
+
+A run started from a Jira issue gets the issue's attachments in its files before the first agent starts: every type, up to 20 files, 25 MB each and 100 MB in all. A file over a limit, or one that cannot be downloaded, is skipped and named in the run log and in an "Attachments not copied: …" note at the end of the task.
+
+For plugin authors: list `getTask`'s `attachments` and answer `capabilities().attachments: true`; there is no plugin API bump, and jira-source 0.3.0 does both.
+
+Chips: Jira attachments · every type · 20 files · 25 MB each · 100 MB in all · skipped files named
+
+Read it: [Plugins](../plugins.md)
+
+Pull requests (add each number when it opens):
+
+- A task source's attachments reach the run
+
 ## Chat composer bar, compact
 
 **A compact bottom bar.**

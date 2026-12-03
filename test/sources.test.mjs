@@ -122,6 +122,46 @@ test('Ticket updates (D6): getTask\'s meta.project is pinned as sourceMeta.proje
   }
 });
 
+test('plugin source: getTask\'s attachments come back normalised beside the prompt, never in sourceMeta or promptText', async () => {
+  process.env.WORCA_MOCK = '1';
+  const task = (extra) => ({ getTask: (args) => ({ id: args.id, title: 'T', url: 'https://tracker.test/T-3', state: 'open', updatedAt: 'x', body: 'b', meta: { priority: 'high' }, ...extra }) });
+  const read = () => resolveTaskInput({ type: 'plugin', plugin: 'gh', sourceId: 'issues', taskId: 'T-3' }, { projectDir: tmp() });
+  try {
+    setMockSourceResponses(task({}));
+    const bare = await read();
+    assert.deepEqual(bare.attachments, []);
+    for (const attachments of ['a.png', 7, { id: '1' }, null]) {
+      setMockSourceResponses(task({ attachments }));
+      assert.deepEqual((await read()).attachments, [], JSON.stringify(attachments));
+    }
+    setMockSourceResponses(task({ attachments: [
+      { id: '10041', name: 'packing-slip.png', mime: 'image/png', bytes: 860160, created: '2026-10-21T09:00:00.000Z' },
+      null, 'nope',
+      { id: 10043, name: 42, mime: 7, bytes: '4096' },
+      { name: 'no-id.txt', bytes: -5 },
+      { id: '', bytes: Number.NaN },
+      { id: Number.NaN, name: '../up.md' },
+      { id: 'odd', name: { toString: 1 }, bytes: { toString: 1, valueOf: 1 } },   // JSON that String() and Number() throw on
+    ] }));
+    const got = await read();
+    assert.deepEqual(got.attachments, [
+      { id: '10041', name: 'packing-slip.png', mime: 'image/png', bytes: 860160 },
+      { id: '10043', name: '42', mime: '', bytes: 4096 },
+      { id: null, name: 'no-id.txt', mime: '', bytes: 0 },
+      { id: null, name: '', mime: '', bytes: 0 },
+      { id: null, name: '../up.md', mime: '', bytes: 0 },
+      { id: 'odd', name: '', mime: '', bytes: 0 },
+    ]);
+    // The list changes nothing else: the same prompt and the same sourceMeta (which becomes the row's source_ref).
+    assert.equal(got.promptText, bare.promptText);
+    assert.deepEqual(got.sourceMeta, bare.sourceMeta);
+    assert.equal('attachments' in got.sourceMeta, false);
+  } finally {
+    delete process.env.WORCA_MOCK;
+    setMockSourceResponses(null);
+  }
+});
+
 test('ticketRunTitle: "[ref] title", the ref after the last "/"; null without a title', async () => {
   await checkRows([
     { name: 'Jira key', run: () => assert.equal(ticketRunTitle({ taskId: 'TECH-104', title: 'Fix the login redirect' }), '[TECH-104] Fix the login redirect') },

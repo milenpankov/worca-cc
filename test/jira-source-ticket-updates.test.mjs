@@ -29,7 +29,7 @@ const STATUSES = { SHOP: [[S.open, S.prog, S.done, S.wontdo], [S.open, S.resolve
 
 test('capabilities: ticketUpdates beside export; write-back still follows the run\'s input', async () => {
   const { src } = await site();
-  assert.deepEqual(src.capabilities({ inputs: { writeBack: 'yes' } }), { writeBack: true, incrementalSync: false, export: true, import: true, ticketUpdates: true });
+  assert.deepEqual(src.capabilities({ inputs: { writeBack: 'yes' } }), { writeBack: true, incrementalSync: false, export: true, import: true, ticketUpdates: true, attachments: true });
   assert.equal(src.capabilities({}).writeBack, false);
 });
 

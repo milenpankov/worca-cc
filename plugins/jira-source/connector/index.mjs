@@ -14,6 +14,8 @@
 // A6.1 (plans/requirements-a61-design.md §5): the optional import ops read a ticket — its rendered description as Markdown, a
 // criteria field, the visible comments by display name only, the attachments' metadata — and download one attachment into the
 // path the host names.
+// Run attachments: getTask lists the issue's attachments too, and capabilities' `attachments: true` has Worca copy them into
+// the run with that same download.
 import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { jiraDownload, jiraFetch } from './jira-api.mjs';
@@ -21,7 +23,7 @@ import { htmlToMarkdown, markdownToWiki, plainWiki, wikiLink } from './markup.mj
 
 const PAGE = 50;
 const FIELDS = ['summary', 'status', 'labels', 'updated'];
-const DETAIL_FIELDS = [...FIELDS, 'issuetype', 'project', 'priority', 'description', 'comment'];
+const DETAIL_FIELDS = [...FIELDS, 'issuetype', 'project', 'priority', 'description', 'comment', 'attachment'];
 const KEY_RE = /^[A-Z][A-Z0-9_]*-\d+$/i;
 const enc = encodeURIComponent;
 // Write-back is opt-in: only an explicit "yes" pinned on the run writes to the tracker.
@@ -32,6 +34,10 @@ function requireKey(id) {
   if (!KEY_RE.test(key)) throw Object.assign(new Error(`bad Jira task id "${id}" (expected an issue key like PROJ-123)`), { kind: 'plugin' });
   return key.toUpperCase();
 }
+
+/** An issue's attachments as metadata (getTask and importTicket): never their content or its address. */
+const attachmentsOf = (f) => (Array.isArray(f.attachment) ? f.attachment : []).map((a) => ({ id: String(a.id), name: String(a.filename || ''), mime: a.mimeType || '',
+  bytes: Number(a.size) || 0, created: a.created || null }));
 
 /** An issue key pasted into the search box, bare or inside a browse/selectedIssue URL; else null. */
 export function pastedKey(search) {
@@ -458,6 +464,7 @@ export default function createTaskSource(ctx, deps = {}) {
         body: [description, ...(comments.length ? [`## Comments\n\n${comments.join('\n\n')}`] : [])].filter(Boolean).join('\n\n'),
         meta: { key: i.key, project: f.project?.key || null, type: f.issuetype?.name || null, status: f.status?.name || null,
           priority: f.priority?.name || null },
+        attachments: attachmentsOf(f),
       };
     },
     async reportResult(id, { status, summary: text, links = [], inputs = {}, move } = {}) {
@@ -502,7 +509,7 @@ export default function createTaskSource(ctx, deps = {}) {
       await jiraFetch(jira, `/rest/api/2/issue/${enc(key)}/comment`, { method: 'POST', body: { body } });
       return { commented: true, transitioned };
     },
-    capabilities({ inputs } = {}) { return { writeBack: yes(inputs?.writeBack), incrementalSync: false, export: true, import: true, ticketUpdates: true }; },
+    capabilities({ inputs } = {}) { return { writeBack: yes(inputs?.writeBack), incrementalSync: false, export: true, import: true, ticketUpdates: true, attachments: true }; },
     // ---- Ticket updates (plans/ticket-updates-design.md §3, §7) ----
     async listStatuses({ project } = {}) {
       projectKeyOf(project);   // its own words pass unchanged: plainFailure would turn them into "no reason given"
@@ -653,8 +660,7 @@ export default function createTaskSource(ctx, deps = {}) {
       return {
         key: i.key, url: browse(i.key), title: f.summary || i.key, description, criteria, comments, commentsTotal: total,
         restrictedComments: raw.length - visible.length,
-        attachments: (Array.isArray(f.attachment) ? f.attachment : []).map((a) => ({ id: String(a.id), name: String(a.filename || ''), mime: a.mimeType || '',
-          bytes: Number(a.size) || 0, created: a.created || null })),
+        attachments: attachmentsOf(f),
         meta: { project: f.project?.key || null, projectName: f.project?.name || null,
           type: f.issuetype ? { id: String(f.issuetype.id), name: f.issuetype.name } : null, status: f.status?.name || null,
           priority: f.priority ? { id: String(f.priority.id), name: f.priority.name } : null },

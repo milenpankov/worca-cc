@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Ticket attachments reach the run
+
+- A run started from a Jira issue now gets the issue's attachments in its files before the first agent starts: every type, up to 20 files, 25 MB each and 100 MB in all. A file over a limit, or one that cannot be downloaded, is skipped and named in the run log and in an "Attachments not copied: …" note at the end of the task. See [Plugins](docs/plugins.md).
+- For plugin authors: list `getTask`'s `attachments` and answer `capabilities().attachments: true`. There is no plugin API bump; jira-source 0.3.0 does both. See [Plugins](docs/plugins.md).
+
 ### Remotes through an SSH Host alias (#1476)
 
 - A remote through a `~/.ssh/config` Host alias (`git@github-work:me/repo.git`) now counts as the host the alias names: Worca asks `ssh -G` (no connection) and re-parses the URL with the real host, so a pull request from a fork cloned that way goes to `upstream` instead of failing with "Head ref must be a branch", and an Azure DevOps alias gets its org and project. git keeps the URL as written. ssh missing, failing or slow keeps the alias host, and the next lookup asks again; real answers are cached per process.

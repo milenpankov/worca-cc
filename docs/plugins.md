@@ -59,6 +59,8 @@ files count.
 An installed task source adds its button to New pipeline › **Task source** (Advanced). Search issues or work items,
 or paste a GitHub issue URL or `owner/repo#123`, and the ticket becomes the run's task. Each source can close its
 issue or work item when the run succeeds. Ask Worca can also find a ticket and propose a run for it.
+A source that shares attachments (Jira does) copies the ticket's files into the run: up to 20, 25 MB each, 100 MB in
+all. Any it could not copy are named in the run log and at the end of the task.
 
 See [GitHub Issues](../plugins/github-source/README.md), [Azure Boards](azure-devops.md) and
 [Jira](../plugins/jira-source/README.md).
