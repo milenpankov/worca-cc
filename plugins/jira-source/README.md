@@ -5,8 +5,9 @@ scheduled runs, and write results back as an issue comment (optionally moving
 the issue through a named transition). Works with Jira Cloud and Jira Data
 Center / Server.
 
-Version 0.2.0 adds [Ticket updates](#ticket-updates) (what a finished run does to its ticket) and [Import](#import) (start
-a Requirements feature from an issue); [Export](#export) came before it. Marketplace offers 0.2.0 as an update.
+Version 0.3.0 adds [Attachments](#attachments) (a run started from an issue gets the issue's files);
+[Ticket updates](#ticket-updates), [Import](#import) and [Export](#export) came before it. Marketplace offers 0.3.0 as an
+update.
 
 ![A Jira profile under Marketplace › Installed, connected](screenshots/plugin-profile-light.jpg)
 
@@ -108,6 +109,16 @@ always reported to the Jira the issue came from.
 The run's task is the issue's description and its comments, converted from
 Jira's rendered HTML to markdown (the same on Cloud and Data Center).
 
+## Attachments
+
+A run started from an issue gets the issue's files: they are copied into the run's files before the first agent starts.
+The plugin answers `capabilities()` with `attachments: true`, so this is always on.
+
+- Every type is copied: up to 20 files, 25 MB each and 100 MB in all.
+- A file over a limit, or one that cannot be downloaded, is skipped. It is named in the run log and at the end of the
+  task ("Attachments not copied: …"), and the run goes on.
+- The download is [Import](#import)'s **downloadAttachment**, with the same rules.
+
 ## Write-back
 
 When the run pinned **Write result back: yes**, every run result posts one
@@ -205,9 +216,10 @@ with `import: true` and implements the optional import ops:
   one named "Acceptance Criteria"), the newest 50 comments with the author's display name only (comments restricted to a
   group or role are left out and counted; app and automation authors are marked), the attachments' names and sizes, and the
   description's fingerprint (so a later export can tell when it was edited in Jira).
-- **downloadAttachment** — one attachment the product owner picked, into a file the host names. Only from the site's own
-  address with the connection's auth; Jira Cloud's one redirect to its signed media address is followed over https without
-  the token. The size is checked before and during the download (25 MB), and a partial file is deleted.
+- **downloadAttachment** — one attachment of the issue (one the product owner picked, or one a run copies), into a file
+  the host names. Only from the site's own address with the connection's auth; Jira Cloud's one redirect to its signed
+  media address is followed over https without the token. The size is checked before and during the download (25 MB), and
+  a partial file is deleted.
 
 A 404 (and a Data Center 403) is "not found, or this connection cannot see it". A 403 on a download is "this connection
 may not see it", on Jira Cloud too.

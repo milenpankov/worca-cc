@@ -131,9 +131,9 @@ export default function createTaskSource(ctx) {
 |---|---|---|
 | `validateConfig` | `()` | `{ok:true, identity?}` \| `{ok:false, errors:[{field,message}]}` — gates the whole pane |
 | `listTasks` | `({inputs, search, cursor})` | `{tasks:[{id,title,url,state,labels,updatedAt}], cursor?}` |
-| `getTask` | `(id)` — **positional** | `{...summary, body /* markdown */, meta}` |
+| `getTask` | `(id)` — **positional** | `{...summary, body /* markdown */, meta, attachments?}`, with `attachments?: [{id, name, mime, bytes}]` |
 | `reportResult` | `(id, {status, summary, links, inputs, move?})` — **positional**; `status` ∈ `started` \| `needs-human` \| `failed` \| `completed` \| `pr-opened` (more may be added). Apply a legacy close or transition only on `completed`; treat any other or unknown status as comment-only | anything; with `move` (Ticket updates): `{moved: {from, to} \| null, note}` |
-| `capabilities` | `({inputs})` — optional | `{writeBack, incrementalSync, export?, import?, ticketUpdates?}`; missing → `writeBack: true`; `export: true` turns on the export ops below, `import: true` the import ops, `ticketUpdates: true` the Ticket updates ops |
+| `capabilities` | `({inputs})` — optional | `{writeBack, incrementalSync, export?, import?, ticketUpdates?, attachments?}`; missing → `writeBack: true`; `export: true` turns on the export ops below, `import: true` the import ops, `ticketUpdates: true` the Ticket updates ops; `attachments: true` has Worca copy `getTask`'s attachments into the run |
 | `exportOptions` | `({project?, issueType?})` — optional, export | `{projects:[{value,label}], issueTypes?, priorities?, criteriaFields?, doneStatus, tooOld?}` — `issueTypes` with a project, the last two with both |
 | `createTicket` | `({ticket})` — optional, export | `{key, url, fingerprint}` \| `{refused:{field, message}}` |
 | `updateTicket` | `({key, ticket})` — optional, export | `{key, url, fingerprint}` \| `{gone:true}` \| `{refused}` |
@@ -143,7 +143,7 @@ export default function createTaskSource(ctx) {
 | `importOptions` | `({})` — optional, import | `{projects:[{value,label}]}` — may be the same list as `exportOptions({})`'s projects; it is its own op because a source may import without exporting |
 | `searchTickets` | `({project?, search?, cursor?})` — optional, import | `{tickets:[{key,title,url,type,status,updatedAt}], cursor?}` — no search: most recently updated first; a pasted key or ticket link finds that ticket in any project |
 | `importTicket` | `({key, criteriaField?})` — optional, import | `{key, url, title, description, criteria, comments, commentsTotal, restrictedComments, attachments, meta, fingerprint}` \| `{gone:true}` |
-| `downloadAttachment` | `({key, id, maxBytes, dest})` — optional, import | the body written to `dest`, and `{name, mime, bytes}` \| `{tooLarge:true, bytes}` \| `{gone:true, forbidden?}` |
+| `downloadAttachment` | `({key, id, maxBytes, dest})` — optional, import or attachments; `key` is the ticket key or, for a run, the task id | the body written to `dest`, and `{name, mime, bytes}` \| `{tooLarge:true, bytes}` \| `{gone:true, forbidden?}` |
 | `listProjects` | `({})` — the project input's `optionsFrom` | `[{value, label, name?}]`; `name` (optional) is the project's name alone, for Ticket updates' chips; `value` is the project's key: at most one `/` (GitHub's `owner/repo`), each part 1 to 100 characters and never `.` or `..`; control characters, `\`, `?`, `#` and `%` are refused |
 | `listStatuses` | `({project})` — optional, Ticket updates | `[{value, label, category}]`, every status of the project once; `category` one of `todo`, `in_progress`, `done`, `cancelled` |
 | `legacyMove` | `({})` — optional, Ticket updates | `{field, target}`: your old "on completion" config key and what it means: `{category: 'done'}`, `{typed: '<text>'}` or `null` |
@@ -180,6 +180,13 @@ site's own address (one redirect at most, `https:` only and without the Authoriz
 the body into `dest` — a fixed file name inside a fresh private folder the host made — creating it exclusively, deletes what it
 wrote on any failure or once the body grows past `maxBytes`, and never writes anywhere else. Worca checks the file before it
 trusts it.
+
+**Attachments (`attachments`).** With `capabilities().attachments: true`, a run started from a task gets the files `getTask`
+lists as `attachments`. Worca downloads each with `downloadAttachment` (`key` is the task id), under the same rules as import,
+before the first agent starts, and puts them into the run's files under safe unique names. Every type is accepted, within 20
+files, 25 MB each and 100 MB in all. A file over a limit, one without an `id` and one whose download fails are skipped: they
+are named in the run log and at the end of the task ("Attachments not copied: …"), and the run goes on. Without
+`attachments: true` (or without `capabilities`) nothing changes. Both are additive, so the API stays 5.
 
 `ctx` = `{ apiVersion, profile, config, state: {get, set}, log }` — `apiVersion` is the negotiated highest version your range admits.
 

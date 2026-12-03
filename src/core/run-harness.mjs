@@ -37,7 +37,8 @@ import {
   assembleResults, persistResults, persistDiffPatch, buildPerProject, rollupSummary,
   retainedWorkPatchName, sizeOfChange,
 } from './results.mjs';
-import { reportedAuditLine, reportRunEvent, resolveTaskInput, retryWriteback, sourcePlaceholderTitle, ticketRunTitle } from './sources.mjs';
+import { pluginTextLine, reportedAuditLine, reportRunEvent, resolveTaskInput, retryWriteback, sourcePlaceholderTitle, ticketRunTitle } from './sources.mjs';
+import { attachmentsNote, fetchTaskAttachments, taskAttachmentName } from './task-attachments.mjs';
 import { projectKey, projectStorePath, workspaceStorePath, noProjectWorkDir, isNoProjectWorkDir } from './store.mjs';
 import { NO_PROJECT_KEY, NO_PROJECT_NAME, NO_PROJECT_ERRORS, WORK_DIR_NAME, isNoProjectKey } from '../shared/no-project.mjs';
 import { harvestWork, ownWorkDir, WORK_ARTIFACT_KIND } from './no-project-work.mjs';
@@ -1631,6 +1632,9 @@ export class RunHarness extends EventEmitter {
             ? { type: 'markdown', promptFile: this.opts.promptFile }
             : { type: 'prompt', prompt: '' });
       const input = await resolveTaskInput(source, { projectDir: this.projectDir });
+      // A task source's attachments go in with the run's extras: createPipeline is the only writer of prompt.md, the row and
+      // extras/, so they are fetched before it. No abort check here: a stop meanwhile is settled below, with the row.
+      const att = await this._copyTaskAttachments(source, input);
       // A tracker task titles its run "[TECH-104] <task title>": known now, it needs no AI title call (which a usage
       // limit would fail, leaving the "<plugin>: <id>" placeholder). A title someone gave the run is kept.
       const ticketTitle = source.type === 'plugin' && !this.opts.titleLocked
@@ -1648,37 +1652,41 @@ export class RunHarness extends EventEmitter {
         inputs: reportTo.inputs && typeof reportTo.inputs === 'object' ? reportTo.inputs : null, url: reportTo.url ?? null, title: reportTo.title ?? null,
         // Ticket updates (D6): a Requirements start names the link's tracker project, so write-back picks that project's rule
         ...(typeof reportTo.project === 'string' && reportTo.project ? { project: reportTo.project } : {}) } : null;
-      this.pipeline = await createPipeline(this.projectDir, {
-        promptText: input.promptText,
-        // ?? keeps the legacy both-set corner byte-identical: inline prompt wins the
-        // text, but a passed promptFile is STILL copied verbatim into prompt.md.
-        promptFile: input.promptFile ?? this.opts.promptFile,
-        sourceType: reportMeta ? 'plugin' : source.type,
-        sourceMeta: input.sourceMeta || reportMeta,
-        extras: this.opts.extras,
-        title: this.opts.title,
-        guardrailsId: this.guardrailsId,
-        startedBy: this.opts.startedBy || null,
-        prWatchRunId: this.opts.prWatchRunId || null,
-        tags: this.opts.tags || [],
-        labels: this.opts.labels || [],
-        runSetup: typeof this.opts.runSetup === 'string' ? this.opts.runSetup : null,
-        prAuto: this.opts.prAuto ?? null,
-        rerunOf: typeof this.opts.rerunOf === 'string' ? this.opts.rerunOf : null,
-        ...(this.workMode === 'none' ? { id: this.opts.pipelineId } : {}),
-        ...(this.isWorkspace ? {} : { projectKey: this.members[0].projectKey, ...(this.workMode !== 'git' ? { workMode: this.workMode } : {}) }),
-        ...(this.isWorkspace ? {
-          workspaceKey: this.workspaceKey,
-          workspaceId: this.workspace.id,
-          workspaceName: this.workspace.name,
-          workspaceDescription: this.workspace.description || '',
-          projects: this.members.map((m) => ({
-            projectKey: m.projectKey,
-            projectDir: m.projectDir,
-            projectName: m.projectName,
-          })),
-        } : {}),
-      });
+      try {
+        this.pipeline = await createPipeline(this.projectDir, {
+          promptText: att.promptText,
+          // ?? keeps the legacy both-set corner byte-identical: inline prompt wins the
+          // text, but a passed promptFile is STILL copied verbatim into prompt.md.
+          promptFile: input.promptFile ?? this.opts.promptFile,
+          sourceType: reportMeta ? 'plugin' : source.type,
+          sourceMeta: input.sourceMeta || reportMeta,
+          extras: att.extras,
+          title: this.opts.title,
+          guardrailsId: this.guardrailsId,
+          startedBy: this.opts.startedBy || null,
+          prWatchRunId: this.opts.prWatchRunId || null,
+          tags: this.opts.tags || [],
+          labels: this.opts.labels || [],
+          runSetup: typeof this.opts.runSetup === 'string' ? this.opts.runSetup : null,
+          prAuto: this.opts.prAuto ?? null,
+          rerunOf: typeof this.opts.rerunOf === 'string' ? this.opts.rerunOf : null,
+          ...(this.workMode === 'none' ? { id: this.opts.pipelineId } : {}),
+          ...(this.isWorkspace ? {} : { projectKey: this.members[0].projectKey, ...(this.workMode !== 'git' ? { workMode: this.workMode } : {}) }),
+          ...(this.isWorkspace ? {
+            workspaceKey: this.workspaceKey,
+            workspaceId: this.workspace.id,
+            workspaceName: this.workspace.name,
+            workspaceDescription: this.workspace.description || '',
+            projects: this.members.map((m) => ({
+              projectKey: m.projectKey,
+              projectDir: m.projectDir,
+              projectName: m.projectName,
+            })),
+          } : {}),
+        });
+      } finally {
+        att.cleanup();   // createPipeline made its own copies
+      }
       this.state.id = this.pipeline.id;
       this.state.pipelineDir = this.pipeline.dir;
       // Replace the placeholder the client was shown at start with the task's title.
@@ -7264,6 +7272,49 @@ export class RunHarness extends EventEmitter {
     if (!Number.isFinite(floorUsd)) floorUsd = null;
     this._recordAuxStopped(stepKey, 'away', floorUsd);
     return floorUsd;
+  }
+
+  /**
+   * The attachments of a plugin source's task (task-attachments.mjs), before the pipeline exists: the prompt text (with a
+   * note naming the files left out) and the extras createPipeline gets, and `cleanup` for the staged copies once it has its
+   * own. A run without any is given exactly what it was. Never fails the run.
+   * @param {object} source  the run's source descriptor
+   * @param {{promptText:string, attachments?:Array}} input  resolveTaskInput's answer
+   * @returns {Promise<{promptText:string, extras:unknown, cleanup:()=>void}>}
+   */
+  async _copyTaskAttachments(source, input) {
+    const asIs = { promptText: input.promptText, extras: this.opts.extras, cleanup: () => {} };
+    const list = input.attachments;
+    if (source.type !== 'plugin' || !list?.length) return asIs;
+    const mine = Array.isArray(this.opts.extras) ? this.opts.extras : [];
+    const withNote = (note) => (note ? `${input.promptText}\n\n${note}` : input.promptText);
+    const prev = this.state.setupStage;
+    this._setupStage("Copying the task's attachments");
+    let got;
+    try {
+      got = await fetchTaskAttachments(source, list, { taken: mine.filter((p) => typeof p === 'string').map((p) => basename(p)) },
+        { aborted: () => this.abort.signal.aborted || this.state.status === 'stopped' });
+    } catch (err) {
+      console.error('task attachments: copying failed:', err?.message || err);
+      this._log('orchestrator', 'error', "Could not copy the task's attachments.");
+      return { ...asIs, promptText: withNote(attachmentsNote(list.map((a) => ({ name: taskAttachmentName(a.name), reason: 'Worca could not store it' })))) };
+    } finally {
+      this._setupStage(prev);
+    }
+    const note = attachmentsNote(got.skipped);
+    if (got.probe === 'failed') {
+      this._log('attachments', 'warn',
+        `Could not ask ${pluginTextLine(source.plugin)} whether to copy the task's attachments (${got.probeKind}); ${list.length} not copied.`);
+    }
+    if (got.optedIn) {
+      this._log('attachments', 'info', `Copied ${got.copied.length} of ${list.length} attachment(s) of ${pluginTextLine(source.taskId)} into the run's files.`);
+      if (note) this._log('attachments', 'warn', note);
+    }
+    return {
+      promptText: withNote(note),
+      extras: got.copied.length ? [...mine, ...got.copied.map((c) => c.path)] : this.opts.extras,   // a new list: opts are the caller's
+      cleanup: got.cleanup,
+    };
   }
 
   /** List the user's attached files copied into <pipeline>/extras/ (basename + abs

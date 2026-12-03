@@ -92,7 +92,7 @@ const VALIDATE = Object.freeze({ maxFiles: 1, maxBytesPerFile: L.fileBytes, maxB
     notUtf8: () => 'content', nul: () => 'content' } });
 const CHECK_TAIL = Object.freeze({ type: 'Worca reads text, images and PDF', size: 'it is over 25 MB', content: 'its content does not match its type' });
 // Per-file download reasons: fixed phrases, never the plugin's text (design D16, adjusted for the build)
-const REASON = Object.freeze({ timeout: 'it did not answer within 2 minutes', auth: 'the API token was refused', network: 'the network connection failed',
+export const DOWNLOAD_REASON = Object.freeze({ timeout: 'it did not answer within 2 minutes', auth: 'the API token was refused', network: 'the network connection failed',
   'rate-limit': 'it asked Worca to slow down' });
 
 /** The file's failure (D10, D16): DOWNLOAD (Try again) or REFUSED (none); a removed file is left alone. */
@@ -126,7 +126,7 @@ export async function runDownload(e) {
         args: { key: f.key, id: f.id, maxBytes: L.fileBytes, dest: folder.dest }, timeoutMs: d.downloadTimeoutMs || DOWNLOAD_TIMEOUT_MS });
     } catch (err) {
       console.error(`requirements: the download of file ${row.id} from ${f.key} failed (${(err && err.kind) || 'plugin'}):`, firstLine(err));
-      if (!e.cancelled) fail(row, 'DOWNLOAD', REASON[err && err.kind] || 'it answered with an error', e.by);
+      if (!e.cancelled) fail(row, 'DOWNLOAD', DOWNLOAD_REASON[err && err.kind] || 'it answered with an error', e.by);
       return false;
     }
     if (e.cancelled || !getAttachment(row.id)) return false;   // removed meanwhile: the result is thrown away (the folder goes below)

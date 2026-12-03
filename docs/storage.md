@@ -64,6 +64,7 @@ project's working tree, so nothing is ever committed to your repo.
       skills/            the run's set skills (docs/skills.md): one generated plugin per set, passed
                          with --plugin-dir; rebuilt on resume, never inside a checkout
       extras/            any optional extra files you attached (a Requirements start's switched-on files too)
+                         and the attachments a task source shared
                          Internal, line-anchored review comments on that diff are DB
                          rows (diff_comments), never files; ask_card_comments carries
                          a proposal's comment ids from propose_run through to launch.
